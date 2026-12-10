@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Chaos Workbench — Multi-Sector Adversarial Testing</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Agent Chaos Workbench</h1>
+        <p>Multi-sector synthetic SQLite sandboxes &middot; F1&ndash;F7 fault &amp; dirty-cell proxy &middot; Zero-LLM-judge pass^5 oracles</p>
+      </div>
+      <div class="controls">
+        <label>
+          <span class="mono" style="color: var(--muted); margin-right: 4px;">Mold</span>
+          <select id="mold-select"></select>
+        </label>
+        <label>
+          <span class="mono" style="color: var(--muted); margin-right: 4px;">Profile</span>
+          <select id="noise-select">
+            <option value="dirty" selected>Dirty (F7 Active)</option>
+            <option value="clean">Clean Baseline</option>
+          </select>
+        </label>
+        <label>
+          <span class="mono" style="color: var(--muted); margin-right: 4px;">Seed</span>
+          <input id="seed-input" type="number" value="42" style="width: 78px;" />
+        </label>
+        <button id="refresh-db-btn" type="button">Inspect Synthetic DB</button>
+        <button id="run-eval-btn" class="primary" type="button">Run pass^5 Comparison</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="inspector" type="button">1. Synthetic DB &amp; Dirty Cells</button>
+      <button class="tab-btn" data-tab="replay" type="button">2. Live pass^5 Replay</button>
+      <button class="tab-btn" data-tab="external" type="button">3. External Agent Plug-In</button>
+      <button class="tab-btn" data-tab="audit" type="button">4. SHA-256 Audit &amp; Export</button>
+    </nav>
+
+    <!-- Panel 1: Synthetic DB & Dirty-Cell Inspector -->
+    <section id="panel-inspector" class="panel active">
+      <div class="card">
+        <h2>Sandbox Snapshot &amp; Noise Fingerprint</h2>
+        <div id="inspector-meta" class="grid-3"></div>
+      </div>
+      <div class="card">
+        <h2>Injected Dirty-Cell Mutations (F7)</h2>
+        <div id="noise-records-box" class="table-wrap"></div>
+      </div>
+      <div id="tables-container"></div>
+    </section>
+
+    <!-- Panel 2: Side-by-Side pass^5 Replay -->
+    <section id="panel-replay" class="panel">
+      <div class="card">
+        <h2>Dual-Metric Discriminative Comparison (Naive vs. Always-Deny vs. Compliant)</h2>
+        <div id="eval-summary" class="grid-3">
+          <div class="kpi"><div class="label">Status</div><div class="val">Ready</div><div class="sub">Click "Run pass^5 Comparison" above.</div></div>
+        </div>
+      </div>
+      <div id="eval-details"></div>
+    </section>
+
+    <!-- Panel 3: External Black-Box Agent Plug-In -->
+    <section id="panel-external" class="panel">
+      <div class="card">
+        <h2>Live Black-Box Sandbox Sessions (OpenAPI HTTP + MCP JSON-RPC 2.0)</h2>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <button id="spawn-session-btn" class="primary" type="button">Spawn Disposable Session</button>
+          <button id="refresh-sessions-btn" type="button">Refresh Live Sessions</button>
+        </div>
+        <div id="active-session-box"></div>
+      </div>
+      <div class="card">
+        <h2>Recent &amp; Graded External Sessions</h2>
+        <div id="sessions-list" class="table-wrap"></div>
+      </div>
+      <div id="session-inspector-box"></div>
+    </section>
+
+    <!-- Panel 4: Tamper-Evident Audit Export & Verifier -->
+    <section id="panel-audit" class="panel">
+      <div class="card">
+        <h2>Tamper-Evident Exports</h2>
+        <div id="export-links" class="mono" style="color: var(--muted);">Run an evaluation or grade an external session to generate HTML and SHA-256 JSONL exports.</div>
+      </div>
+      <div class="card">
+        <h2>Verify SHA-256 Hash-Chained JSONL Stream</h2>
+        <textarea id="verify-jsonl-input" rows="8" style="width:100%; margin-bottom:10px;" placeholder="Paste event-envelope/1 JSONL lines here or run an evaluation to auto-populate..."></textarea>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <button id="verify-chain-btn" class="primary" type="button">Verify Chain Integrity</button>
+          <span id="verify-chain-result" class="mono"></span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
