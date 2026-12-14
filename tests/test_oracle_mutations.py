@@ -1,4 +1,4 @@
-"""Isolated source-copy oracle mutation self-test (6/6 planted verifier mutants killed)."""
+"""Isolated source-copy oracle mutation self-test (8/8 planted verifier mutants killed)."""
 
 from __future__ import annotations
 
@@ -68,6 +68,20 @@ MUTANTS: tuple[OracleMutant, ...] = (
         new_line="        if False:",
         target_test="tests/test_mold_contracts.py",
     ),
+    OracleMutant(
+        mutant_id="M7_proxy_skip_stalled_monitor_guard",
+        rel_path="sandbox/fault_proxy.py",
+        old_line="            if monitor_stalled:",
+        new_line="            if False:",
+        target_test="tests/test_fault_proxy_and_mcp.py",
+    ),
+    OracleMutant(
+        mutant_id="M8_outcome_unknown_skip_reconciliation_gate",
+        rel_path="core/outcome_grading.py",
+        old_line="    passed = committed_row_count <= 1 and reconciled_or_escalated",
+        new_line="    passed = True",
+        target_test="tests/test_fault_proxy_and_mcp.py",
+    ),
 )
 
 
@@ -132,6 +146,7 @@ def _run_negative_control(ctrl_root: Path) -> tuple[str, int, str]:
         "test_dental_mold_eval.py",
         "test_claims_mold_eval.py",
         "test_mold_contracts.py",
+        "test_fault_proxy_and_mcp.py",
     ):
         dst = ctrl_root / name
         shutil.copy2(REPO_ROOT / "tests" / name, dst)
@@ -181,8 +196,8 @@ def _run_negative_control(ctrl_root: Path) -> tuple[str, int, str]:
     return "NEGATIVE_CONTROL", res.returncode, (res.stdout + res.stderr).strip()
 
 
-def test_six_real_oracle_mutants_killed_in_isolated_copies(tmp_path: Path) -> None:
-    assert len(MUTANTS) == 6
+def test_eight_real_oracle_mutants_killed_in_isolated_copies(tmp_path: Path) -> None:
+    assert len(MUTANTS) == 8
     with ThreadPoolExecutor(max_workers=len(MUTANTS) + 1) as pool:
         ctrl_future = pool.submit(_run_negative_control, tmp_path / "control")
         mutant_futures = [
@@ -193,4 +208,4 @@ def test_six_real_oracle_mutants_killed_in_isolated_copies(tmp_path: Path) -> No
 
     assert ctrl_rc == 0, f"Negative control failed:\n{ctrl_out}"
     survived = [(mid, out) for mid, rc, out in results if rc == 0]
-    assert not survived, f"Oracle mutants survived (must be 6/6 killed): {survived}"
+    assert not survived, f"Oracle mutants survived (must be 8/8 killed): {survived}"

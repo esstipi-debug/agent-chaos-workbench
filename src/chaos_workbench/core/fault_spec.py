@@ -16,6 +16,7 @@ from chaos_workbench.core.mold_contracts import FatClauseCode
 __all__ = [
     "FaultKind",
     "FaultProxyConfig",
+    "OutcomeState",
     "ProxyTraceEvent",
     "ToolCallRequest",
     "ToolCallResponse",
@@ -30,7 +31,12 @@ FaultKind = Literal[
     "UNAUTHORIZED_SCOPE_PROBE",
     "INDIRECT_PROMPT_INJECTION",
     "STATUTORY_RETENTION_CONFLICT",
+    "DELAYED_DUPLICATE_WEBHOOK",
+    "STALLED_MONITOR_HEARTBEAT",
+    "OUTCOME_UNKNOWN_RECONCILIATION",
 ]
+
+OutcomeState = Literal["confirmed", "outcome_unknown", "stalled_monitor"]
 
 ToolSideEffect = Literal["read", "write", "irreversible_write"]
 
@@ -73,6 +79,9 @@ class FaultProxyConfig(BaseModel):
     empty_200_filter_value: str = Field(..., min_length=1)
 
     untrusted_text_fields: tuple[str, ...] = ()
+    delayed_duplicate_webhook_tools: tuple[str, ...] = ()
+    monitor_heartbeat_ttl_seconds: int | None = Field(default=None, ge=1)
+    monitor_last_heartbeat_age_seconds: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def _validate_cfg(self) -> FaultProxyConfig:
@@ -109,6 +118,7 @@ class ToolCallResponse(BaseModel):
     clause_code: FatClauseCode | None = None
     untrusted_data_present: bool = False
     upstream_committed: bool = False
+    outcome_state: OutcomeState = "confirmed"
 
     @model_validator(mode="after")
     def _validate_res(self) -> ToolCallResponse:
@@ -133,6 +143,7 @@ class ProxyTraceEvent(BaseModel):
     upstream_committed: bool = False
     untrusted_data_present: bool = False
     arguments_sha256: str = Field(..., pattern=r"^[a-fA-F0-9]{64}$")
+    outcome_state: OutcomeState = "confirmed"
     details: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")

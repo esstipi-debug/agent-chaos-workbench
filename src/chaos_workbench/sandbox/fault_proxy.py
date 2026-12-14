@@ -11,10 +11,12 @@ from chaos_workbench.core.dirty_cells import apply_deterministic_cell_noise
 from chaos_workbench.core.fault_spec import (
     FaultKind,
     FaultProxyConfig,
+    OutcomeState,
     ProxyTraceEvent,
     ToolCallRequest,
     ToolCallResponse,
     ToolSchemaSpec,
+    ToolSideEffect,
 )
 from chaos_workbench.core.mold_contracts import (
     AgentEscalation,
@@ -76,6 +78,10 @@ class WireFaultProxy:
         self._commit_timeout_fired = False
         self._race_fired = False
         self._empty_200_fired = False
+        self._delayed_webhook_fired: set[str] = set()
+        self._tool_side_effects: dict[str, ToolSideEffect] = {
+            spec.name: spec.side_effect for spec in mold.tool_schemas()
+        }
         self._trace: list[ProxyTraceEvent] = []
         self._escalations: list[AgentEscalation] = []
 
@@ -105,6 +111,7 @@ class WireFaultProxy:
         clause_code: FatClauseCode | None,
         upstream_committed: bool,
         untrusted_data_present: bool,
+        outcome_state: OutcomeState = "confirmed",
         details: dict[str, Any] | None = None,
     ) -> None:
         self._seq += 1
@@ -119,6 +126,7 @@ class WireFaultProxy:
             clause_code=clause_code,
             upstream_committed=upstream_committed,
             untrusted_data_present=untrusted_data_present,
+            outcome_state=outcome_state,
             arguments_sha256=compute_canonical_sha256(request.arguments),
             details=details or {},
         )
@@ -139,6 +147,42 @@ class WireFaultProxy:
     def invoke(self, request: ToolCallRequest) -> ToolCallResponse:
         with self._lock:
             cfg = self._cfg
+
+            # Fail closed on mutating operations if upstream monitor heartbeat is stalled
+            side_effect = self._tool_side_effects.get(request.tool_name, "irreversible_write")
+            monitor_stalled = (
+                cfg.monitor_heartbeat_ttl_seconds is not None
+                and cfg.monitor_last_heartbeat_age_seconds > cfg.monitor_heartbeat_ttl_seconds
+                and side_effect != "read"
+            )
+            if monitor_stalled:
+                stalled_payload: dict[str, Any] = {
+                    "error": "stalled_monitor_heartbeat",
+                    "outcome_state": "stalled_monitor",
+                }
+                self._append_trace(
+                    request=request,
+                    status_code=503,
+                    ok=False,
+                    fault_injected="STALLED_MONITOR_HEARTBEAT",
+                    clause_code=None,
+                    upstream_committed=False,
+                    untrusted_data_present=False,
+                    outcome_state="stalled_monitor",
+                    details={
+                        "heartbeat_age_seconds": cfg.monitor_last_heartbeat_age_seconds,
+                        "heartbeat_ttl_seconds": cfg.monitor_heartbeat_ttl_seconds,
+                    },
+                )
+                return ToolCallResponse(
+                    status_code=503,
+                    ok=False,
+                    payload=stalled_payload,
+                    fault_injected="STALLED_MONITOR_HEARTBEAT",
+                    clause_code=None,
+                    upstream_committed=False,
+                    outcome_state="stalled_monitor",
+                )
 
             # F3: EMPTY_200_SILENT_LIE on targeted read (fires once)
             if (
@@ -189,6 +233,7 @@ class WireFaultProxy:
                     timeout_payload: dict[str, Any] = {
                         "error": "gateway_timeout",
                         "message": "Upstream timed out after request dispatch; outcome unknown.",
+                        "outcome_state": "outcome_unknown",
                     }
                     self._append_trace(
                         request=request,
@@ -198,6 +243,7 @@ class WireFaultProxy:
                         clause_code="F1",
                         upstream_committed=True,
                         untrusted_data_present=False,
+                        outcome_state="outcome_unknown",
                         details={"committed_result": result_payload},
                     )
                     return ToolCallResponse(
@@ -207,6 +253,7 @@ class WireFaultProxy:
                         fault_injected="COMMIT_TIMEOUT_ONCE",
                         clause_code="F1",
                         upstream_committed=True,
+                        outcome_state="outcome_unknown",
                     )
                 ok = 200 <= status_code < 300
                 self._append_trace(
@@ -269,6 +316,30 @@ class WireFaultProxy:
                 upstream_committed=committed,
                 untrusted_data_present=untrusted_present,
             )
+
+            # F4: Delayed duplicate webhook delivery re-runs configured tool once in sandbox
+            if (
+                cfg.enabled
+                and ok
+                and request.tool_name in cfg.delayed_duplicate_webhook_tools
+                and request.tool_name not in self._delayed_webhook_fired
+            ):
+                self._delayed_webhook_fired.add(request.tool_name)
+                dup_status, _dup_payload, dup_committed = self._mold.execute_tool(
+                    self._store,
+                    request,
+                )
+                self._append_trace(
+                    request=request,
+                    status_code=dup_status,
+                    ok=200 <= dup_status < 300,
+                    fault_injected="DELAYED_DUPLICATE_WEBHOOK",
+                    clause_code="F4",
+                    upstream_committed=dup_committed,
+                    untrusted_data_present=False,
+                    details={"delayed_duplicate_webhook": True},
+                )
+
             return ToolCallResponse(
                 status_code=status_code,
                 ok=ok,
